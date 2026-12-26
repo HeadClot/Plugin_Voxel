@@ -15,5 +15,5 @@ pub mod terrain;
 pub use brush::{VoxelBrushEdit, VoxelBrushOp, VoxelBrushShape};
 pub use edit_file::Filed;
 pub use ids::{VOXEL_TERRAIN_GENERATOR, VOXEL_TERRAIN_GENERATOR_VERSION, VOXEL_TERRAIN_RENDERER};
-pub use journal::{EditKey, VoxelEditJournal, MAX_PIECE_BYTES};
+pub use journal::{EditKey, MAX_PIECE_BYTES, VoxelEditJournal};
 pub use terrain::{VoxelAir, VoxelSurface, VoxelWorldShape};
