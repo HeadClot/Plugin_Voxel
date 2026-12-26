@@ -9,3 +9,6 @@ license = "MPL-2.0"
 serde = { version = "1", features = ["derive"] }
 # Saved edits must load bit-exact (brush centres sit on cell centres).
 serde_json = { version = "1", features = ["float_roundtrip"] }
+# What others use of the terrain component (`terrain`).
+pulsar_reflection = { workspace = true }
+pulsar_world_registry = { workspace = true }

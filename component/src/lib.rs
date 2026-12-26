@@ -56,7 +56,9 @@ pub mod world;
 
 pub use asteroids::{AsteroidFieldComponent, AsteroidForm, RockEdit};
 pub use component::*;
+// The types others name, from the api crate.
 pub use features::*;
+pub use helio_voxel_data::{VoxelAir, VoxelSurface, VoxelWorldShape};
 // The rows of the scene materials the ground shows (`ground_look`).
 #[cfg(feature = "gpu")]
 pub use helio_mats::instance::register_columns;

@@ -10,8 +10,10 @@ mod brush;
 pub mod edit_file;
 mod ids;
 mod journal;
+pub mod terrain;
 
 pub use brush::{VoxelBrushEdit, VoxelBrushOp, VoxelBrushShape};
 pub use edit_file::Filed;
 pub use ids::{VOXEL_TERRAIN_GENERATOR, VOXEL_TERRAIN_GENERATOR_VERSION, VOXEL_TERRAIN_RENDERER};
 pub use journal::{EditKey, VoxelEditJournal, MAX_PIECE_BYTES};
+pub use terrain::{VoxelAir, VoxelSurface, VoxelWorldShape};

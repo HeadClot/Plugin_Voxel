@@ -206,3 +206,8 @@ fn layers_take_their_kinds_defaults() {
         "craters have depth: {craters:?}"
     );
 }
+
+#[test]
+fn the_terrain_api_resolves_against_the_component() {
+    assert!(helio_voxel_data::terrain::VoxelTerrain::resolve().is_some());
+}
