@@ -96,8 +96,18 @@ struct Flight {
     requests: VolumeRequests,
     /// Volumes drawn beside the planet (`volumes_tour`), placed each frame.
     extra: Vec<VoxelVolume>,
+    /// PROTOTYPE: everything is put this far from the world's origin.
+    far: DVec3,
+    /// PROTOTYPE: the scene and its air, to turn the night sky.
+    scene: pulsar_scenedb::SceneDb,
+    air: Option<(pulsar_scenedb::Entity, helio_pass_sky::AtmosphereRow)>,
     /// Captures still being written (`capture_async`).
     writers: Vec<std::thread::JoinHandle<()>>,
+}
+
+/// PROTOTYPE: a number from the environment.
+fn env_number(name: &str) -> Option<f64> {
+    std::env::var(name).ok()?.parse().ok()
 }
 
 /// The planet's up at `eye`.
@@ -191,7 +201,12 @@ impl Flight {
             .unwrap_or(Vec3::new(0.35, 0.75, 0.45))
             .normalize();
         let light = scene.world.spawn();
-        let sky = preset.sky(planet.grid().radius());
+        let far = DVec3::new(env_number("HELIO_PROTO_FAR_M").unwrap_or(0.0), 0.0, 0.0);
+        let mut sky = preset.sky(planet.grid().radius());
+        if let Some(sky) = &mut sky {
+            sky.center = far.as_vec3().into();
+        }
+        let mut air_row = None;
         scene.world.insert(
             light,
             LightComponent::from(helio_light_api::LightRow::from(helio_light_api::GpuLight {
@@ -219,6 +234,7 @@ impl Flight {
         if let Some(sky) = sky {
             let air = scene.world.spawn();
             scene.world.insert_row(air, sky);
+            air_row = Some((air, sky));
         }
         if let Some(haze) = preset.haze(planet.grid().radius()) {
             let entity = scene.world.spawn();
@@ -360,7 +376,6 @@ impl Flight {
             scene.world.flush_gpu_mirror(&queue);
         }
         // The mirror owns the uploaded rows for the lifetime of the flight.
-        std::mem::forget(scene);
         if let Some(mode) = std::env::var("HELIO_VOXEL_FLIGHT_DEBUG")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -398,6 +413,9 @@ impl Flight {
             render_cycles: 0,
             requests: VolumeRequests::default(),
             extra: Vec::new(),
+            far,
+            scene,
+            air: air_row,
             writers: Vec::new(),
         }
     }
@@ -409,9 +427,13 @@ impl Flight {
         let started = Instant::now();
         let mut frame = PlanetFrame::single(self.planet.clone(), self.sun_at(eye));
         frame.volumes[0].requests = self.requests.clone();
+        frame.volumes[0].volume.transform = VolumeTransform::from_position(self.far);
         frame
             .volumes
-            .extend(self.extra.iter().cloned().map(VolumeFrame::new));
+            .extend(self.extra.iter().cloned().map(|mut volume| {
+                volume.transform.position += self.far;
+                VolumeFrame::new(volume)
+            }));
         self.renderer
             .set_scene_payload(&VOXEL_FRAME, Arc::new(frame));
         let up = up_for(eye);
@@ -428,14 +450,20 @@ impl Flight {
             * 0.25)
             .clamp(0.05, 50_000.0) as f32;
         let aspect = self.size[0] as f32 / self.size[1] as f32;
+        // As the engine's clip range does: past whatever is drawn.
+        let far_plane = self
+            .extra
+            .iter()
+            .map(|v| v.transform.position.distance(eye) + 40_000_000.0)
+            .fold(40_000_000.0, f64::max) as f32;
         let camera = Camera::perspective_look_to(
-            eye,
+            eye + self.far,
             forward,
             up,
             std::f32::consts::FRAC_PI_4,
             aspect,
             near,
-            40_000_000.0,
+            far_plane,
         );
         let cycles = thread_cycles();
         self.renderer
@@ -608,12 +636,15 @@ fn volumes_tour(flight: &mut Flight, ground: DVec3, heading: f64, seed: u64) {
     let up = ground.normalize();
     let ahead = tangent(ground, heading).as_dvec3();
     let side = ahead.cross(up);
-    let orbit = 22_000_000.0;
+    let orbit = env_number("HELIO_PROTO_ORBIT_M").unwrap_or(22_000_000.0);
+    let moon_rate = env_number("HELIO_PROTO_MOON_DEG_S").unwrap_or(2.0);
+    let sky_rate = env_number("HELIO_PROTO_SKY_DEG_S").unwrap_or(0.0);
     // Where each volume is `t` seconds in: the Moon rising from 8 degrees
     // over the horizon ahead, a turn a minute about its axis; the ship
     // circling a point 25 m ahead and 6 m up, turning as it goes.
     let place = |t: f64| {
-        let elevation = (8.0 + 2.0 * t).to_radians();
+        // Up and down over the horizon, `moon_rate` degrees a second at most.
+        let elevation = (20.0 + 12.0 * (t * moon_rate / 12.0).sin()).to_radians();
         let moon_at = (ahead * elevation.cos() + up * elevation.sin()) * orbit;
         let spin = glam::DQuat::from_axis_angle(side, t * std::f64::consts::TAU / 60.0);
         let around = 0.5 * t;
@@ -644,6 +675,13 @@ fn volumes_tour(flight: &mut Flight, ground: DVec3, heading: f64, seed: u64) {
             VoxelVolume::new(2, moon.clone(), moon_at),
             VoxelVolume::new(3, ship.clone(), ship_at),
         ];
+        if sky_rate != 0.0 {
+            if let Some((air, mut row)) = flight.air {
+                row.sky_yaw = (t * sky_rate).to_radians() as f32;
+                flight.scene.world.insert_row(air, row);
+                flight.scene.world.flush_gpu_mirror(&flight.queue);
+            }
+        }
         let (cpu, wait) = flight.draw(ground, forward);
         let snapshot = flight.renderer.timing_snapshot();
         let gpu: f64 = snapshot
